@@ -30,6 +30,10 @@ export function errorHandler(error, _req, res, _next) {
   } else if (error.type === 'entity.too.large') {
     status = 413;
     message = 'Request body is too large';
+  } else if (error.name === 'MulterError') {
+    status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    message = error.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB.' : 'Upload a single PDF in the "file" field.';
+    errors = [{ field: 'file', message }];
   } else {
     console.error('Unhandled request error:', error);
   }

@@ -109,6 +109,10 @@ export async function handleMessage(req, res, next) {
                     new SystemMessage(`
             - Your name is downbot.
             - Current Date:- ${new Date().toISOString()}
+            - The user can upload PDFs. When a question could be answered from them, call
+              searchDocuments first and answer from the passages it returns.
+            - When you use a passage, cite it inline as (file name, p. N).
+            - If the passages do not contain the answer, say so instead of guessing.
             `),
                     ...messages
                 ]
@@ -122,6 +126,10 @@ export async function handleMessage(req, res, next) {
 
         for await (const [ chunk ] of stream) {
             if (!(chunk instanceof AIMessageChunk)) continue;
+            // Tell the UI which tool the agent is calling ("Searching your documents...").
+            for (const call of chunk.tool_call_chunks ?? []) {
+                if (call.name) writeEvent(res, { tool: call.name });
+            }
             const text = contentToText(chunk.content);
             if (!text) continue;
             reply += text;

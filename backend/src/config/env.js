@@ -48,6 +48,29 @@ export function resolveChatProvider(source) {
   return hasCohereKey ? 'cohere' : 'groq';
 }
 
+export const EMBEDDING_PROVIDERS = Object.freeze([ 'local', 'cohere' ]);
+
+/**
+ * Picks the embedding provider for document search. EMBEDDING_PROVIDER wins
+ * when set; otherwise Cohere is used when its key exists, else a local model.
+ * @param {Record<string, string | undefined>} source Environment variables.
+ * @returns {'local' | 'cohere'}
+ */
+export function resolveEmbeddingProvider(source) {
+  const requested = source.EMBEDDING_PROVIDER?.trim().toLowerCase();
+  const hasCohereKey = Boolean(source.COHERE_API_KEY?.trim());
+  if (requested) {
+    if (!EMBEDDING_PROVIDERS.includes(requested)) {
+      throw new Error(`EMBEDDING_PROVIDER must be one of: ${EMBEDDING_PROVIDERS.join(', ')}`);
+    }
+    if (requested === 'cohere' && !hasCohereKey) {
+      throw new Error('EMBEDDING_PROVIDER=cohere requires COHERE_API_KEY');
+    }
+    return /** @type {'local' | 'cohere'} */ (requested);
+  }
+  return hasCohereKey ? 'cohere' : 'local';
+}
+
 export const env = Object.freeze({
   nodeEnv,
   port,
@@ -58,4 +81,5 @@ export const env = Object.freeze({
   TAVILY_URL: process.env.TAVILY_URL?.trim() || null,
   COHERE_API_KEY: process.env.COHERE_API_KEY?.trim() || null,
   chatProvider: resolveChatProvider(process.env),
+  embeddingProvider: resolveEmbeddingProvider(process.env),
 });

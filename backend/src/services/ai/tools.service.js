@@ -1,6 +1,7 @@
 import { MCPAdapter } from '@langchain/mcp-adapters';
 import { env } from '../../config/env.js';
 import { getUserContext, setUserContext } from './memory.tool.js';
+import { searchDocuments } from './document.tool.js';
 
 /** @type {Promise<import('@langchain/core/tools').StructuredToolInterface[]> | null} */
 let mcpToolsPromise = null;
@@ -34,5 +35,5 @@ async function loadMcpTools() {
 export async function getAgentTools() {
   mcpToolsPromise ??= loadMcpTools();
   const mcpTools = await mcpToolsPromise;
-  return [ getUserContext, setUserContext, ...mcpTools ];
+  return [ getUserContext, setUserContext, searchDocuments, ...mcpTools ];
 }

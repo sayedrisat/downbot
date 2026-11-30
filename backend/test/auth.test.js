@@ -18,6 +18,10 @@ before(async () => {
   process.env.MONGODB_URI = database.getUri('downbot_test');
   process.env.ACCESS_TOKEN_SECRET = randomBytes(48).toString('hex');
   process.env.REFRESH_TOKEN_SECRET = randomBytes(48).toString('hex');
+  // Auth tests never call an AI provider; placeholder keys satisfy env validation.
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  process.env.COHERE_API_KEY = 'test-cohere-key';
+  delete process.env.TAVILY_URL;
   ({ default: app } = await import('../src/app.js'));
   const db = await import('../src/config/db.js');
   disconnectDB = db.disconnectDB;

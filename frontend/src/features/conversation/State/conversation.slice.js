@@ -8,7 +8,8 @@ const initialState = {
   conversation: [],
   currentConversation: null,
   messages: {},
-  // { conversationId, content, status: 'pending' | 'streaming' | 'error', error }
+  // { conversationId, content, status: 'pending' | 'streaming' | 'error', error, activity }
+  // `activity` is the name of the tool the agent is running, or null.
   aiLatestMessage: null,
 };
 
@@ -41,7 +42,7 @@ const conversationSlice = createSlice({
     userMessageSent: {
       reducer(state, { payload: { conversationId, message } }) {
         (state.messages[conversationId] ??= []).push(message);
-        state.aiLatestMessage = { conversationId, content: '', status: 'pending', error: null };
+        state.aiLatestMessage = { conversationId, content: '', status: 'pending', error: null, activity: null };
       },
       prepare: ({ conversationId, content }) => ({
         payload: {
@@ -65,6 +66,11 @@ const conversationSlice = createSlice({
       if (!state.aiLatestMessage) return;
       state.aiLatestMessage.content += payload;
       state.aiLatestMessage.status = 'streaming';
+      state.aiLatestMessage.activity = null;
+    },
+    aiToolCalled(state, { payload }) {
+      if (!state.aiLatestMessage) return;
+      state.aiLatestMessage.activity = payload;
     },
     aiMessageCompleted(state) {
       const latest = state.aiLatestMessage;
@@ -90,7 +96,7 @@ const conversationSlice = createSlice({
 
 export const {
   conversationsLoaded, conversationSelected, newConversationOpened, messagesLoaded,
-  userMessageSent, conversationStarted, aiTokenReceived, aiMessageCompleted, aiMessageFailed,
+  userMessageSent, conversationStarted, aiTokenReceived, aiToolCalled, aiMessageCompleted, aiMessageFailed,
 } = conversationSlice.actions;
 export default conversationSlice.reducer;
 

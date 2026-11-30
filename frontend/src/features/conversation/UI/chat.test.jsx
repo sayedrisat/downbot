@@ -8,6 +8,8 @@ import { routes } from '../../../app/routes.jsx';
 import authReducer, { sessionCleared, sessionReceived } from '../../auth/State/auth.slice.js';
 import conversationReducer from '../State/conversation.slice.js';
 import { conversationApi } from '../Hooks/client.js';
+import documentsReducer from '../../documents/State/documents.slice.js';
+import { documentsApi } from '../../documents/Hooks/client.js';
 
 vi.mock('../../auth/Hooks/session.js', () => ({
   initializeSession: vi.fn(),
@@ -16,9 +18,12 @@ vi.mock('../../auth/Hooks/session.js', () => ({
 vi.mock('../Hooks/client.js', () => ({
   conversationApi: { list: vi.fn(), messages: vi.fn(), send: vi.fn() },
 }));
+vi.mock('../../documents/Hooks/client.js', () => ({
+  documentsApi: { list: vi.fn(), upload: vi.fn(), remove: vi.fn() },
+}));
 
 function setup() {
-  const store = configureStore({ reducer: { auth: authReducer, conversation: conversationReducer } });
+  const store = configureStore({ reducer: { auth: authReducer, conversation: conversationReducer, documents: documentsReducer } });
   store.dispatch(sessionReceived({ accessToken: 't', user: { id: 'u1', name: 'Alex Morgan', email: 'a@b.co' } }));
   render(<Provider store={store}><RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/chat'] })} /></Provider>);
   return { user: userEvent.setup(), store };
@@ -36,6 +41,7 @@ beforeEach(() => {
     { id: 'c1', title: 'Older chat', createdAt: '2026-01-01T00:00:00Z' },
     { id: 'c2', title: 'Newest chat', createdAt: '2026-02-01T00:00:00Z' },
   ]);
+  documentsApi.list.mockResolvedValue([]);
 });
 
 describe('chat page', () => {
@@ -58,6 +64,7 @@ describe('chat page', () => {
   it('streams a new conversation into aiLatestMessage, then commits it to messages', async () => {
     const { user, store } = setup();
     await screen.findByRole('list', { name: 'Conversations' });
+    await screen.findByText(/Upload a PDF, then ask/);
     const stream = controllableSend();
     await user.type(screen.getByLabelText('Message Downbot'), 'Explain SSE{Enter}');
     expect(screen.getByText('Explain SSE')).toBeVisible();
@@ -113,5 +120,25 @@ describe('chat page', () => {
     expect(store.getState().conversation).toEqual({
       conversation: [], currentConversation: null, messages: {}, aiLatestMessage: null,
     });
+  });
+
+  it('shows which tool the agent is running, then the streamed answer', async () => {
+    const { user, store } = setup();
+    await screen.findByRole('list', { name: 'Conversations' });
+    await screen.findByText(/Upload a PDF, then ask/);
+    const stream = controllableSend();
+    await user.type(screen.getByLabelText('Message Downbot'), 'What does my PDF say?{Enter}');
+
+    act(() => {
+      stream.onConversation({ id: 'c4', title: 'PDF question' });
+      stream.onTool('searchDocuments');
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Searching your documents...');
+
+    act(() => { stream.onToken('It says hello (story.pdf, p. 1).'); });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(store.getState().conversation.aiLatestMessage.activity).toBeNull();
+    expect(screen.getByText('It says hello (story.pdf, p. 1).')).toBeVisible();
+    await act(async () => stream.finish());
   });
 });

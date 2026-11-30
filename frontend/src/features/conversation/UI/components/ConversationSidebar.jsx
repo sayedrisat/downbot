@@ -6,6 +6,7 @@ import { Brand } from '../../../auth/UI/components/Brand.jsx';
 import { Spinner } from '../../../auth/UI/components/Feedback.jsx';
 import { useSignOut } from '../../../auth/Hooks/useAuth.js';
 import { useConversationListLoader } from '../../Hooks/useConversation.js';
+import { DocumentsPanel } from '../../../documents/UI/components/DocumentsPanel.jsx';
 import {
   conversationSelected, newConversationOpened, selectConversationList, selectIsCurrent,
 } from '../../State/conversation.slice.js';
@@ -109,6 +110,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({ open, onC
         <nav className="flex-1 overflow-y-auto px-3 pb-4">
           <ConversationList onSelect={select} />
         </nav>
+        <DocumentsPanel />
         <SidebarAccount />
       </aside>
     </>

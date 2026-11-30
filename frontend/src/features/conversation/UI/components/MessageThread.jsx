@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux';
 import { RotateCw, Sparkles } from 'lucide-react';
 import { ErrorMessage, Spinner } from '../../../auth/UI/components/Feedback.jsx';
 import { MarkdownMessage } from './MarkdownMessage.jsx';
+import { toolActivityLabel } from '../toolActivity.js';
 import { useCurrentMessages } from '../../Hooks/useConversation.js';
 import { selectCurrentAiMessage, selectHasCurrentAiMessage } from '../../State/conversation.slice.js';
 
@@ -51,23 +52,25 @@ export function StreamingMessage() {
   }, [content]);
 
   if (!latest) return null;
+  const working = latest.status === 'pending' || (latest.status === 'streaming' && latest.activity);
   return (
     <article ref={ref} aria-label="Downbot" aria-busy={latest.status !== 'error'} className="flex gap-4">
       <AssistantAvatar />
       <div className="min-w-0 flex-1 space-y-4 pt-0.5">
-        {latest.status === 'pending' ? (
+        {latest.content && latest.status !== 'pending' && (
+          <div className={latest.status === 'streaming' ? 'markdown-streaming' : undefined}>
+            <MarkdownMessage content={latest.content} />
+          </div>
+        )}
+        {working && (
           <p role="status" className="flex items-center gap-2 text-sm text-muted">
             <span className="flex gap-1" aria-hidden="true">
               {[0, 150, 300].map((delay) => (
                 <span key={delay} className="size-1.5 animate-bounce rounded-full bg-forest motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }} />
               ))}
             </span>
-            Downbot is thinking...
+            {toolActivityLabel(latest.activity)}
           </p>
-        ) : latest.content && (
-          <div className={latest.status === 'streaming' ? 'markdown-streaming' : undefined}>
-            <MarkdownMessage content={latest.content} />
-          </div>
         )}
         <ErrorMessage>{latest.status === 'error' ? latest.error : null}</ErrorMessage>
       </div>

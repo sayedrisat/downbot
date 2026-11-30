@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { conversationApi } from './client.js';
 import { getConversationError } from '../API/conversation.api.js';
 import {
-  NEW_CONVERSATION_KEY, aiMessageCompleted, aiMessageFailed, aiTokenReceived, conversationStarted,
+  NEW_CONVERSATION_KEY, aiMessageCompleted, aiMessageFailed, aiTokenReceived, aiToolCalled, conversationStarted,
   conversationsLoaded, messagesLoaded, selectCanSend, selectCurrentConversationId, selectCurrentMessages,
   userMessageSent,
 } from '../State/conversation.slice.js';
@@ -52,6 +52,7 @@ export const sendMessage = (content) => async (dispatch, getState) => {
       signal: controller.signal,
       onConversation: (conversation) => { if (live()) dispatch(conversationStarted(conversation)); },
       onToken: (token) => { if (live()) dispatch(aiTokenReceived(token)); },
+      onTool: (name) => { if (live()) dispatch(aiToolCalled(name)); },
     });
     if (live()) dispatch(aiMessageCompleted());
   } catch (error) {

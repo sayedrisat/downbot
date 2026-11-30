@@ -9,6 +9,8 @@ import authReducer, { sessionCleared, sessionReceived } from '../State/auth.slic
 import conversationReducer from '../../conversation/State/conversation.slice.js';
 import { authApi } from '../Hooks/session.js';
 import { conversationApi } from '../../conversation/Hooks/client.js';
+import documentsReducer from '../../documents/State/documents.slice.js';
+import { documentsApi } from '../../documents/Hooks/client.js';
 
 vi.mock('../Hooks/session.js', () => ({
   initializeSession: vi.fn(),
@@ -18,6 +20,9 @@ vi.mock('../Hooks/session.js', () => ({
 vi.mock('../../conversation/Hooks/client.js', () => ({
   conversationApi: { list: vi.fn(), messages: vi.fn(), send: vi.fn() },
 }));
+vi.mock('../../documents/Hooks/client.js', () => ({
+  documentsApi: { list: vi.fn(), upload: vi.fn(), remove: vi.fn() },
+}));
 
 const session = {
   accessToken: 'memory-only-token',
@@ -25,7 +30,7 @@ const session = {
 };
 
 function setup(path = '/login', authenticated = false) {
-  const store = configureStore({ reducer: { auth: authReducer, conversation: conversationReducer } });
+  const store = configureStore({ reducer: { auth: authReducer, conversation: conversationReducer, documents: documentsReducer } });
   store.dispatch(authenticated ? sessionReceived(session) : sessionCleared());
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<Provider store={store}><RouterProvider router={router} /></Provider>);
@@ -37,6 +42,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   conversationApi.list.mockResolvedValue([]);
+  documentsApi.list.mockResolvedValue([]);
 });
 
 describe('authentication UI', () => {

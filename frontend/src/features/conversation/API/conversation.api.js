@@ -77,12 +77,17 @@ export async function* readServerSentEvents(body) {
   }
 }
 
-export function createConversationApi({ getAccessToken, refresh, onExpired, fetchImpl = (...args) => fetch(...args) }) {
-  async function request(path, init = {}, retried = false) {
+/**
+ * Creates a fetch helper for a protected API: it sends the access token, refreshes
+ * once on 401 and retries, and converts error envelopes to ConversationApiError.
+ * Shared by the conversation and document APIs.
+ */
+export function createAuthorizedRequest({ baseUrl, getAccessToken, refresh, onExpired, fetchImpl }) {
+  return async function request(path, init = {}, retried = false) {
     const token = getAccessToken();
     const headers = { Accept: 'application/json', ...init.headers };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetchImpl(`${BASE_URL}${path}`, { ...init, headers, credentials: 'include' });
+    const response = await fetchImpl(`${baseUrl}${path}`, { ...init, headers, credentials: 'include' });
     if (response.status !== 401 || retried) {
       if (!response.ok) throw await toApiError(response);
       return response;
@@ -98,7 +103,11 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
       throw error;
     }
     return request(path, init, true);
-  }
+  };
+}
+
+export function createConversationApi({ getAccessToken, refresh, onExpired, fetchImpl = (...args) => fetch(...args) }) {
+  const request = createAuthorizedRequest({ baseUrl: BASE_URL, getAccessToken, refresh, onExpired, fetchImpl });
 
   return {
     async list() {
@@ -112,9 +121,10 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
         .filter((message) => message.role === 'user' || message.role === 'assistant');
     },
     /**
-     * Streams an AI reply. Calls `onConversation` once with `{ id, title }`, then `onToken` per chunk.
+     * Streams an AI reply. Calls `onConversation` once with `{ id, title }`, then `onToken` per chunk,
+     * and `onTool` with a tool name whenever the agent calls a tool.
      */
-    async send({ content, conversationId, signal, onConversation, onToken }) {
+    async send({ content, conversationId, signal, onConversation, onToken, onTool = () => {} }) {
       const body = { content };
       if (conversationId) body.conversation = conversationId;
       const response = await request('/', {
@@ -126,6 +136,7 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
       for await (const event of readServerSentEvents(response.body)) {
         if (event.conversationId) onConversation({ id: String(event.conversationId), title: event.title || 'New conversation' });
         else if (typeof event.error === 'string') throw new ConversationApiError(event.error);
+        else if (typeof event.tool === 'string') onTool(event.tool);
         else if ('chunk' in event) {
           const text = chunkText(event.chunk);
           if (text) onToken(text);

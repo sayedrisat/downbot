@@ -1,13 +1,21 @@
 # Downbot
 
 An AI chat assistant built with React and Node.js. Downbot runs a LangChain agent
-that can search the web through MCP, remembers facts about each user across
-conversations, and streams its replies token by token.
+that answers questions about your uploaded PDFs with page citations (RAG), can
+search the web through MCP, remembers facts about each user across conversations,
+and streams its replies token by token.
 
 ## Features
 
 - **AI agent with tool calling.** Each reply is produced by a LangChain agent
-  (`createAgent`) that decides when to call its tools.
+  (`createAgent`) that decides when to call its tools. The UI shows what it is
+  doing ("Searching your documents...", "Saving this to memory...").
+- **Chat with your PDFs (RAG).** Upload a PDF and ask about it. Each page is
+  split into overlapping chunks, embedded, and stored in MongoDB with its page
+  number. The agent's `searchDocuments` tool ranks the user's own chunks by cosine
+  similarity, and answers cite their source as `(file.pdf, p. 3)`. If the answer
+  is not in the document, the agent says so instead of guessing. Embeddings run on
+  a local model (no API key) or Cohere `embed-v5.0-fast`.
 - **Web search through MCP.** The agent connects to Tavily's remote MCP server
   with `@langchain/mcp-adapters`. Web search is optional: without `TAVILY_URL`,
   or if the server is down, the agent still answers using its other tools.
@@ -31,8 +39,8 @@ conversations, and streams its replies token by token.
 
 | Area | Tools |
 | --- | --- |
-| AI | LangChain, MCP (`@langchain/mcp-adapters`), Groq, Cohere Command A, Zod |
-| Backend | Node.js, Express 5, MongoDB, Mongoose, JWT, express-validator |
+| AI | LangChain, RAG, embeddings (Transformers.js / Cohere), MCP (`@langchain/mcp-adapters`), Groq, Cohere Command A, Zod |
+| Backend | Node.js, Express 5, MongoDB, Mongoose, JWT, express-validator, Multer, pdf-parse |
 | Frontend | React 19, Redux Toolkit, React Router, Tailwind CSS 4, Vite, react-markdown |
 | Testing | Node test runner, Supertest, mongodb-memory-server, Vitest, Testing Library |
 
@@ -44,11 +52,39 @@ React composer
   -> requireAuth -> validator -> conversation.controller
        1. new conversation? Groq generates a title (structured output)
        2. load history from MongoDB, save the user message
-       3. LangChain agent (Groq or Cohere) + tools: memory, Tavily MCP web search
-       4. stream text chunks back as SSE `data:` events
+       3. LangChain agent (Groq or Cohere) + tools: document search, memory, Tavily MCP
+       4. stream text chunks (and tool-call events) back as SSE `data:` events
        5. save the assistant reply
   -> frontend SSE parser -> Redux -> live Markdown rendering
 ```
+
+## How document Q&A works
+
+```text
+Upload:  POST /api/v1/documents (multipart, PDF up to 10 MB)
+           pdf-parse -> text per page -> RecursiveCharacterTextSplitter
+           (1000 chars, 150 overlap) -> embeddings -> MongoDB chunks
+           {user, document, page, content, embedding, embeddingModel}
+
+Ask:     agent calls searchDocuments({ query })
+           embed query -> load this user's chunks for the same embedding model
+           -> cosine similarity -> top 4 above a relevance threshold
+           -> passages with file name + page go back to the model
+```
+
+Each user can only search their own chunks, and vectors from a different
+embedding model are never compared. Similarity is computed in Node, which suits a
+personal library; at larger scale the same interface can move to a vector index
+such as MongoDB Atlas Vector Search or Pinecone.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/documents` | Upload a PDF (field `file`). Returns the stored document. |
+| `GET /api/v1/documents` | List the signed-in user's documents. |
+| `DELETE /api/v1/documents/:id` | Delete a document and its chunks (owner only). |
+
+Limits: PDFs only, 10 MB per file, 20 documents per user, 30 uploads per hour.
+Scanned (image-only) PDFs are rejected because they contain no text.
 
 ## Run locally
 
@@ -67,7 +103,8 @@ docker run -d --name downbot-mongo -p 27017:27017 mongo:8
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. The API listens on port **5001**. Keep the same
+Open **http://127.0.0.1:5173**. The API listens on port **5001**. The first PDF
+upload with local embeddings downloads a small model (about 23 MB) once. Keep the same
 hostname while testing; switching between `localhost` and `127.0.0.1` changes cookies.
 
 | Variable | Required | Purpose |
@@ -77,6 +114,7 @@ hostname while testing; switching between `localhost` and `127.0.0.1` changes co
 | `GROQ_API_KEY` | yes | Conversation titles; chat model when Cohere is not used |
 | `COHERE_API_KEY` | no | Use Cohere Command A as the chat model |
 | `CHAT_PROVIDER` | no | `groq` or `cohere`. Default: `cohere` if its key is set, else `groq` |
+| `EMBEDDING_PROVIDER` | no | `local` or `cohere`. Default: `cohere` if its key is set, else `local` |
 | `TAVILY_URL` | no | Tavily MCP URL (`https://mcp.tavily.com/mcp/?tavilyApiKey=...`) for web search |
 
 ## Checks
@@ -95,7 +133,8 @@ run downloads a MongoDB binary) and never call an AI provider.
 ```text
 backend/src/
   routes/ -> controller/ -> DAO/ -> models/
-  services/ai/  chat model, title generation, agent tools (memory + MCP)
+  services/ai/  chat model, title generation, agent tools (documents, memory, MCP)
+  services/rag/ PDF parsing, chunking, embeddings, similarity search
   config/       environment validation and database connection
   middleware/   authentication, validation, centralized errors
   validators/   express-validator rules
@@ -105,6 +144,7 @@ frontend/src/
   app/          routing and Redux store
   features/auth/          login, registration, session refresh
   features/conversation/  sidebar, message thread, composer, SSE client
+  features/documents/     PDF upload, list, delete
     each feature: API/ -> Hooks/ -> State/ -> UI/
 ```
 

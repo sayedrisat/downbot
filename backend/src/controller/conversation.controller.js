@@ -1,31 +1,38 @@
 import { AppError } from '../utils/AppError.js';
 import { sendSuccess } from '../utils/apiResponse.js';
-import { generateTitle } from '../services/ai/ai-tittle.service.js';
+import { generateTitle } from '../services/ai/ai-title.service.js';
 import { createConversation, findConversationByIdAndUser, findConversationsByUser } from '../DAO/conversation.dao.js';
 import { findMessagesByConversation, createMessage } from '../DAO/message.dao.js';
-import model from "../services/ai/main.service.js";
-import { HumanMessage, AIMessage, SystemMessage } from 'langchain';
-import { MCPAdapter } from "@langchain/mcp-adapters";
-import { createAgent, AIMessageChunk } from "langchain";
-import { env } from "../config/env.js";
-import { getUserContext, setUserContext } from "../services/ai/memory.tool.js"
-
-
-
-
-const adapter = new MCPAdapter({
-    servers: {
-        tavily: {
-            url: env.TAVILY_URL
-        }
-    }
-});
-
-const tools = await adapter.listTools();
+import model from '../services/ai/main.service.js';
+import { getAgentTools } from '../services/ai/tools.service.js';
+import { HumanMessage, AIMessage, SystemMessage, AIMessageChunk, createAgent } from 'langchain';
 
 
 /**
- * @POST 
+ * LangChain message content is usually a string but can be an array of content parts.
+ * @param {unknown} content
+ * @returns {string}
+ */
+function contentToText(content) {
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+        return content.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join('');
+    }
+    return '';
+}
+
+
+/**
+ * @param {import('express').Response} res
+ * @param {Record<string, unknown>} payload
+ */
+function writeEvent(res, payload) {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+
+/**
+ * @POST
  * @route /api/v1/conversation
  * @desc handle the user message
  * req.body should contain the user message and conversation ID (conversationId is optional)
@@ -71,60 +78,75 @@ export async function handleMessage(req, res, next) {
 
     const agent = createAgent({
         model,
-        tools: [ setUserContext, getUserContext, ...tools ],
+        tools: await getAgentTools(),
     })
 
-
-    const stream = await agent.stream(
-        {
-            messages: [
-                new SystemMessage(`
-            - Your name is downbot.
-            - Current Date:- ${new Date().toISOString()}
-            `),
-                ...messages
-            ]
-        }, {
-        streamMode: "messages",
-        configurable: {
-            userId: user.id
-        }
+    // ––––––––––––––––––––– stop the model if the browser disconnects ––––––––––––––––––––––
+    const controller = new AbortController();
+    res.on('close', () => {
+        if (!res.writableEnded) controller.abort();
     });
-
 
     // ––––––––––––––––––––– set headers for SSE ––––––––––––––––––––––
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
 
     // ––––––––––––––––––––– send conversation details via SSE –––––––––––––––––––––
-    res.write(`data: ${JSON.stringify({
+    writeEvent(res, {
         conversationId: conversation.id,
         title: conversation.title
-    })}\n\n`);
-
-    let aiChunk = null;
-    for await (const [ chunk ] of stream) {
-
-        if (chunk instanceof AIMessageChunk) {
-            if (aiChunk == null) {
-                aiChunk = chunk;
-            } else {
-                aiChunk = aiChunk.concat(chunk);
-            }
-            res.write(`data: ${JSON.stringify({ chunk: chunk.content })}\n\n`);
-        }
-
-    }
-
-    // ––––––––––––––––––––– end of SSE –––––––––––––––––––––
-    res.end();
-
-    await createMessage({
-        role: "assistant",
-        content: aiChunk.content,
-        conversation: conversation._id
     });
+
+    // Headers are already sent, so failures from here on are reported as an SSE
+    // event instead of going to the JSON error middleware.
+    let reply = '';
+    try {
+        const stream = await agent.stream(
+            {
+                messages: [
+                    new SystemMessage(`
+            - Your name is downbot.
+            - Current Date:- ${new Date().toISOString()}
+            `),
+                    ...messages
+                ]
+            }, {
+            streamMode: "messages",
+            configurable: {
+                userId: user.id
+            },
+            signal: controller.signal
+        });
+
+        for await (const [ chunk ] of stream) {
+            if (!(chunk instanceof AIMessageChunk)) continue;
+            const text = contentToText(chunk.content);
+            if (!text) continue;
+            reply += text;
+            writeEvent(res, { chunk: text });
+        }
+    } catch (error) {
+        if (!controller.signal.aborted) {
+            console.error('AI reply failed:', error);
+            writeEvent(res, { error: 'Downbot could not finish this reply. Please try again.' });
+        }
+    } finally {
+        // Keep whatever the model produced, even if the stream stopped early.
+        if (reply.trim()) {
+            try {
+                await createMessage({
+                    role: "assistant",
+                    content: reply,
+                    conversation: conversation._id
+                });
+            } catch (error) {
+                console.error('Could not save the assistant reply:', error);
+            }
+        }
+        if (!res.writableEnded) res.end();
+    }
 
 }
 
@@ -157,8 +179,7 @@ export async function getMessagesByConversation(req, res, next) {
         return next(new AppError(404, 'Conversation not found'));
     }
 
-    const messages = (await findMessagesByConversation(conversation.id))
-    // .filter(message => message.role !== "tool")
+    const messages = await findMessagesByConversation(conversation.id);
 
     return sendSuccess(res, 200, 'Messages fetched successfully', { messages });
 }

@@ -13,7 +13,8 @@ export const getUserContext = tool(
     async (_state, config) => {
         const { userId } = config.configurable
         const context = await getContextByUserId(userId);
-        return context.context
+        // New users have no saved context yet.
+        return context?.context ?? 'No saved context for this user yet.';
     },
     {
         name: "getUserContext",

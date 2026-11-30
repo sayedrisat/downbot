@@ -17,6 +17,17 @@ const structureModel = model.withStructuredOutput(z.object({
 
 
 /**
+ * Builds a title from the first words of the message.
+ * @param {string} message
+ * @returns {string}
+ */
+export function fallbackTitle(message) {
+    const text = message.trim().replace(/\s+/g, ' ')
+    return text.length > 60 ? `${text.slice(0, 57)}...` : text || 'New conversation'
+}
+
+
+/**
  * @function generateTitle
  * @param {string} message - The user's message to generate a title for
  * @returns {Promise<{ title: string }>} The generated title
@@ -36,8 +47,13 @@ export async function generateTitle(message) {
 
     const humanMessage = new HumanMessage(message)
 
-    const response = await structureModel.invoke([ systemMessage, humanMessage ])
-
-    return response
+    try {
+        const { title } = await structureModel.invoke([ systemMessage, humanMessage ])
+        return { title: title.trim() || fallbackTitle(message) }
+    } catch (error) {
+        // A failed title call should never block the user's message.
+        console.warn('Title generation failed; using a fallback title.', error.message)
+        return { title: fallbackTitle(message) }
+    }
 
 }

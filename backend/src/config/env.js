@@ -2,7 +2,8 @@ import 'dotenv/config';
 
 
 
-const required = [ 'MONGODB_URI', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'GROQ_API_KEY' ];
+// TAVILY_URL is optional: without it the agent runs without web search.
+const required = [ 'MONGODB_URI', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'GROQ_API_KEY', 'COHERE_API_KEY' ];
 for (const key of required) {
   if (!process.env[ key ]?.trim()) throw new Error(`Missing required environment variable: ${key}`);
 }
@@ -30,6 +31,6 @@ export const env = Object.freeze({
   accessTokenSecret: process.env.ACCESS_TOKEN_SECRET,
   refreshTokenSecret: process.env.REFRESH_TOKEN_SECRET,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
-  TAVILY_URL: process.env.TAVILY_URL,
+  TAVILY_URL: process.env.TAVILY_URL?.trim() || null,
   COHERE_API_KEY: process.env.COHERE_API_KEY,
 });

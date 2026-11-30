@@ -1,18 +1,16 @@
-import { ChatGroq } from "@langchain/groq"
+import { ChatOpenAI } from '@langchain/openai';
 import { env } from '../../config/env.js';
-import { ChatCohere } from "@langchain/cohere"
-import { ChatOpenAI } from "@langchain/openai"
-import { CohereClientV2 } from "cohere-ai"
 
-
-
+/**
+ * Main chat model. Cohere's Command A is reached through its OpenAI-compatible
+ * endpoint, so LangChain's ChatOpenAI client handles streaming and tool calls.
+ */
 const model = new ChatOpenAI({
-    model: "command-a-plus-05-2026",
+    model: 'command-a-plus-05-2026',
     apiKey: env.COHERE_API_KEY,
     configuration: {
-        baseURL: "https://api.cohere.ai/compatibility/v1"
+        baseURL: 'https://api.cohere.ai/compatibility/v1'
     }
 });
-
 
 export default model;

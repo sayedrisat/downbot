@@ -125,6 +125,7 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
       });
       for await (const event of readServerSentEvents(response.body)) {
         if (event.conversationId) onConversation({ id: String(event.conversationId), title: event.title || 'New conversation' });
+        else if (typeof event.error === 'string') throw new ConversationApiError(event.error);
         else if ('chunk' in event) {
           const text = chunkText(event.chunk);
           if (text) onToken(text);

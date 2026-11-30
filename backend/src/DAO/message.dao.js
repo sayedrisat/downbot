@@ -14,5 +14,5 @@ export async function createMessage(input) {
  * @returns {Promise<import('../types/conversation.js').Message[]>} Messages in chronological order.
  */
 export async function findMessagesByConversation(conversationId) {
-  return MessageModel.find({ conversation: conversationId });
+  return MessageModel.find({ conversation: conversationId }).sort({ createdAt: 1, _id: 1 });
 }

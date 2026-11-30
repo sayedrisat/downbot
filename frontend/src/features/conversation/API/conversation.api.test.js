@@ -30,6 +30,18 @@ describe('conversation API', () => {
     expect(init.headers.Authorization).toBe('Bearer t');
   });
 
+  it('throws the server message when the stream reports an error mid-reply', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(streamOf(
+      'data: {"conversationId":"c1","title":"Hi"}\n\ndata: {"chunk":"Par"}\n\n',
+      'data: {"error":"Downbot could not finish this reply. Please try again."}\n\n',
+    ), { status: 200 }));
+    const api = createConversationApi({ getAccessToken: () => 't', refresh: vi.fn(), onExpired: vi.fn(), fetchImpl });
+    const tokens = [];
+    await expect(api.send({ content: 'hey', conversationId: null, onConversation: vi.fn(), onToken: (t) => tokens.push(t) }))
+      .rejects.toThrow('could not finish this reply');
+    expect(tokens).toEqual(['Par']);
+  });
+
   it('refreshes once on 401, retries with the new token, and normalizes ids', async () => {
     let token = 'old';
     const refresh = vi.fn(async () => { token = 'new'; });

@@ -1,89 +1,83 @@
 # Downbot
 
-A calm, authentication-only starting point for a future multi-model AI chat app.
-Includes registration, login, rotating sessions, a protected account page, and logout.
-No chat, OAuth, email verification, or password-reset functionality is implemented.
+An AI chat assistant built with React and Node.js. Downbot runs a LangChain agent
+that can search the web through MCP, remembers facts about each user across
+conversations, and streams its replies token by token.
+
+## Features
+
+- **AI agent with tool calling.** Each reply is produced by a LangChain agent
+  (`createAgent`) that decides when to call its tools.
+- **Web search through MCP.** The agent connects to Tavily's remote MCP server
+  with `@langchain/mcp-adapters`. Web search is optional: without `TAVILY_URL`,
+  or if the server is down, the agent still answers using its other tools.
+- **Long-term memory.** `getUserContext` and `setUserContext` tools let the agent
+  save and recall lasting facts about the signed-in user (stored in MongoDB).
+- **Two LLM providers.** Cohere Command A writes replies; Groq generates each
+  conversation title with structured output validated by Zod. If title
+  generation fails, a title is built from the first message instead.
+- **Streaming over Server-Sent Events.** Tokens appear as they are generated.
+  If the model fails mid-reply, the server sends an error event the UI shows to
+  the user, and keeps the partial reply. Closing the tab stops generation.
+- **Conversation history.** Conversations and messages are stored per user;
+  every read checks that the conversation belongs to the requester.
+- **Secure authentication.** 15-minute JWT access tokens held in memory, rotating
+  7-day refresh tokens in HTTP-only cookies, bcrypt, rate-limited login.
+- **Tested.** Node test runner + Supertest + in-memory MongoDB on the backend;
+  Vitest + Testing Library on the frontend.
+
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| AI | LangChain, MCP (`@langchain/mcp-adapters`), Cohere Command A, Groq, Zod |
+| Backend | Node.js, Express 5, MongoDB, Mongoose, JWT, express-validator |
+| Frontend | React 19, Redux Toolkit, React Router, Tailwind CSS 4, Vite, react-markdown |
+| Testing | Node test runner, Supertest, mongodb-memory-server, Vitest, Testing Library |
+
+## How a message flows
+
+```text
+React composer
+  -> POST /api/v1/conversation   (Bearer access token)
+  -> requireAuth -> validator -> conversation.controller
+       1. new conversation? Groq generates a title (structured output)
+       2. load history from MongoDB, save the user message
+       3. LangChain agent (Cohere) + tools: memory, Tavily MCP web search
+       4. stream text chunks back as SSE `data:` events
+       5. save the assistant reply
+  -> frontend SSE parser -> Redux -> live Markdown rendering
+```
 
 ## Run locally
 
-Requirements: Node.js **22.22+** and MongoDB. The backend itself uses plain JavaScript
-ES modules; the Node minimum accommodates the frontend tooling.
+Requirements: Node.js **22.22+** and MongoDB (local, Docker, or Atlas).
 
 ```sh
 npm install
 cp backend/.env.example backend/.env
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-# Run the command twice. Put different values in ACCESS_TOKEN_SECRET and
-# REFRESH_TOKEN_SECRET in backend/.env. Start MongoDB and set MONGODB_URI.
+# Run that command twice and put different values in ACCESS_TOKEN_SECRET and
+# REFRESH_TOKEN_SECRET. Add GROQ_API_KEY and COHERE_API_KEY. TAVILY_URL is optional.
+
+# No local MongoDB? Start one with Docker:
+docker run -d --name downbot-mongo -p 27017:27017 mongo:8
+
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. The API listens on port **5001** (avoiding macOS AirPlay's port 5000). Keep the same
-hostname while testing; switching between localhost and 127.0.0.1 changes cookies.
-Do not commit `.env` or use the same signing secret for both token types.
+Open **http://127.0.0.1:5173**. The API listens on port **5001**. Keep the same
+hostname while testing; switching between `localhost` and `127.0.0.1` changes cookies.
 
-## Architecture
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `MONGODB_URI` | yes | MongoDB connection string |
+| `ACCESS_TOKEN_SECRET` / `REFRESH_TOKEN_SECRET` | yes | Two different secrets, 32+ characters |
+| `GROQ_API_KEY` | yes | Conversation titles |
+| `COHERE_API_KEY` | yes | Chat model |
+| `TAVILY_URL` | no | Tavily MCP URL (`https://mcp.tavily.com/mcp/?tavilyApiKey=...`) for web search |
 
-```text
-backend/src/
-  routes/ -> controller/ -> DAO/ -> models/
-  config/       environment validation and database connection
-  middleware/   authentication, validation, centralized failures
-  validators/   express-validator rules
-  utils/        JWT, response helpers, AppError
-  types/        shared JavaScript JSDoc domain/response contracts
-  services/     reserved for future third-party integrations
-
-frontend/src/
-  app/          application routing and Redux store
-  features/auth/
-    API/        Axios requests and single-flight refresh/retry
-    State/      Redux Toolkit auth slice
-    Hooks/      form state, validation, API orchestration, session lifecycle
-    UI/         pages and presentational components
-```
-
-Future features should each own these same four frontend layers. UI components
-never call Axios or dispatch Redux actions directly. Hooks connect API and State.
-The API layer receives session callbacks rather than importing the store.
-
-The backend follows the `backend-boilerplate` skill, deliberately adapted to
-**JavaScript**: `.js` files, JSDoc contracts, and Node's native watch mode replace
-TypeScript, declaration files, compilation, and `tsx`. No application service layer.
-
-## Proxy, cookies, and sessions
-
-All browser requests use relative `/api/v1/auth` URLs. Vite forwards `/api`:
-
-```js
-server: {
-  proxy: {
-    '/api': { target: 'http://127.0.0.1:5001', changeOrigin: true }
-  }
-}
-```
-
-There is **no CORS dependency or middleware**. If the backend port changes, update
-the target in [frontend/vite.config.js](./frontend/vite.config.js).
-
-- Access JWTs expire after 15 minutes and live only in Redux memory, not local or
-  session storage. Reload restores the session through the refresh cookie.
-- Refresh JWTs expire after seven days. The HTTP-only cookie uses `SameSite=Strict`,
-  path `/api/v1/auth`, and `Secure` in production.
-- One active refresh session per account. A new login replaces the previous one.
-- Rotation checks the stored token and uses an atomic compare-and-swap. Unique
-  JWT IDs prevent identical same-second tokens. Old cookies cannot be replayed.
-- Logout removes the stored refresh token and browser cookie. Already-issued
-  access tokens remain valid until their 15-minute expiry (stateless JWT behavior).
-- Concurrent refresh requests in one tab share a promise. Separate tabs/devices
-  do not coordinate rotations; a losing tab must sign in again.
-- Passwords use bcrypt with 10 rounds. Registration requires 8+ characters,
-  a letter, a number, and at most 72 UTF-8 bytes to avoid bcrypt truncation.
-- Failed login/registration attempts are rate limited to 30 per IP per 15 minutes.
-  The limiter is in-memory; use a shared store for multiple API instances.
-- Outages show actionable errors instead of silently appearing signed out.
-
-## Validation
+## Checks
 
 ```sh
 npm run lint
@@ -91,46 +85,52 @@ npm test
 npm run build
 ```
 
-Backend tests launch an isolated MongoDB through `mongodb-memory-server`; the
-first run may download a MongoDB binary. An installed binary can be reused:
+Backend tests start an isolated MongoDB with `mongodb-memory-server` (the first
+run downloads a MongoDB binary) and never call an AI provider.
 
-```sh
-MONGOMS_SYSTEM_BINARY="$(command -v mongod)" npm test
+## Architecture
+
+```text
+backend/src/
+  routes/ -> controller/ -> DAO/ -> models/
+  services/ai/  chat model, title generation, agent tools (memory + MCP)
+  config/       environment validation and database connection
+  middleware/   authentication, validation, centralized errors
+  validators/   express-validator rules
+  utils/        JWT, response helpers, AppError
+
+frontend/src/
+  app/          routing and Redux store
+  features/auth/          login, registration, session refresh
+  features/conversation/  sidebar, message thread, composer, SSE client
+    each feature: API/ -> Hooks/ -> State/ -> UI/
 ```
 
-Tests cover the auth lifecycle, generic credential errors, validation, safe
-response shapes, cookie options, token replay/concurrency, session revocation,
-Axios retry behavior, route guards, and form failure states.
-There is no TypeScript compilation step; ESLint, integration tests, and Vite's
-production build validate the JavaScript implementation.
+UI components never call the network or dispatch Redux actions directly; hooks
+connect the API and state layers.
+
+## Sessions and security
+
+- Access JWTs expire after 15 minutes and live only in Redux memory. A page reload
+  restores the session through the refresh cookie.
+- Refresh JWTs expire after seven days, in an HTTP-only `SameSite=Strict` cookie
+  scoped to `/api/v1/auth`, `Secure` in production.
+- Refresh tokens rotate with an atomic compare-and-swap, so an old cookie cannot be replayed.
+- Every authenticated request loads the account, so deleted users lose access immediately.
+- Passwords use bcrypt. Failed login/registration attempts are rate limited per IP.
+- Concurrent 401s in one tab share a single refresh request.
 
 ## Production
 
-`npm run build` creates `frontend/dist`. Serve it with an HTTPS reverse proxy that:
+`npm run build` creates `frontend/dist`. Serve it behind an HTTPS reverse proxy that
+forwards `/api/*` to the Express API and keeps the frontend and API on the same
+origin. Set `NODE_ENV=production`, provide MongoDB, the secrets and API keys, and run
+`npm start`. Configure Express `trust proxy` for your proxy so rate limiting sees real IPs.
 
-1. Proxies `/api/*` to the Express API, without stripping the `/api` prefix.
-2. Serves the Vite output and falls back to `index.html` for frontend routes.
-3. Keeps the frontend and API on **the same origin**.
+See the [auth API documentation](./backend/README.md) for request and response examples.
 
-Set `NODE_ENV=production` in the backend environment, provide MongoDB and two
-strong secrets, and run `npm start`. The API does not serve frontend static files,
-and Vite's development proxy is not a production server. The start script reads
-`backend/.env`; infrastructure-provided variables take precedence.
-Before deploying behind a proxy, configure Express `trust proxy` for the actual
-trusted proxy topology so IP rate limiting is correct; do not blindly trust all proxies.
+## Credits
 
-## Design
-
-The [Google Stitch design](https://stitch.withgoogle.com/projects/11127232767386413252)
-provided the off-white canvas, sage editorial panel, forest-green controls,
-stacked-card artwork, and generous split layout. Registration and account views
-share that visual language. Tailwind CSS styles the implementation; fonts are
-self-hosted. AI model names on the account page describe the future direction,
-not available integrations.
-
-Light and dark themes follow the operating system's `prefers-color-scheme`
-setting automatically. All colors are semantic tokens in
-`frontend/src/styles.css`; the dark palette overrides those tokens in one media
-query, so components never hard-code colors.
-
-See [backend API documentation](./backend/README.md) for all request/response examples.
+The starting codebase was built during a cohort class project with instructor
+[Ankur Prajapati](https://github.com/ankurdotio). The commit history shows the
+original import and every change I made after it.

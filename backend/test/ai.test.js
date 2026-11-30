@@ -13,7 +13,7 @@ before(async () => {
   process.env.ACCESS_TOKEN_SECRET ??= 'a'.repeat(48);
   process.env.REFRESH_TOKEN_SECRET ??= 'b'.repeat(48);
   process.env.GROQ_API_KEY ??= 'test-groq-key';
-  process.env.COHERE_API_KEY ??= 'test-cohere-key';
+
   database = await MongoMemoryServer.create();
   await mongoose.connect(database.getUri('ai_tools_test'));
   memory = await import('../src/services/ai/memory.tool.js');
@@ -47,4 +47,14 @@ test('fallbackTitle trims whitespace and caps the title at 60 characters', () =>
   assert.equal(long.length, 60);
   assert.ok(long.endsWith('...'));
   assert.equal(titles.fallbackTitle('   '), 'New conversation');
+});
+
+test('resolveChatProvider prefers Cohere when keyed, falls back to Groq, and honors CHAT_PROVIDER', async () => {
+  const { resolveChatProvider } = await import('../src/config/env.js');
+  assert.equal(resolveChatProvider({}), 'groq');
+  assert.equal(resolveChatProvider({ COHERE_API_KEY: '  ' }), 'groq');
+  assert.equal(resolveChatProvider({ COHERE_API_KEY: 'key' }), 'cohere');
+  assert.equal(resolveChatProvider({ COHERE_API_KEY: 'key', CHAT_PROVIDER: 'Groq' }), 'groq');
+  assert.throws(() => resolveChatProvider({ CHAT_PROVIDER: 'cohere' }), /requires COHERE_API_KEY/);
+  assert.throws(() => resolveChatProvider({ CHAT_PROVIDER: 'gpt' }), /must be one of/);
 });

@@ -2,8 +2,9 @@ import 'dotenv/config';
 
 
 
-// TAVILY_URL is optional: without it the agent runs without web search.
-const required = [ 'MONGODB_URI', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'GROQ_API_KEY', 'COHERE_API_KEY' ];
+// COHERE_API_KEY and TAVILY_URL are optional: chat falls back to Groq, and the
+// agent runs without web search.
+const required = [ 'MONGODB_URI', 'ACCESS_TOKEN_SECRET', 'REFRESH_TOKEN_SECRET', 'GROQ_API_KEY' ];
 for (const key of required) {
   if (!process.env[ key ]?.trim()) throw new Error(`Missing required environment variable: ${key}`);
 }
@@ -24,6 +25,29 @@ if (process.env.ACCESS_TOKEN_SECRET === process.env.REFRESH_TOKEN_SECRET) {
   throw new Error('Access and refresh token secrets must be different');
 }
 
+export const CHAT_PROVIDERS = Object.freeze([ 'groq', 'cohere' ]);
+
+/**
+ * Picks the chat model provider. CHAT_PROVIDER wins when set; otherwise Cohere
+ * is used when its key exists, and Groq (always configured) is the fallback.
+ * @param {Record<string, string | undefined>} source Environment variables.
+ * @returns {'groq' | 'cohere'}
+ */
+export function resolveChatProvider(source) {
+  const requested = source.CHAT_PROVIDER?.trim().toLowerCase();
+  const hasCohereKey = Boolean(source.COHERE_API_KEY?.trim());
+  if (requested) {
+    if (!CHAT_PROVIDERS.includes(requested)) {
+      throw new Error(`CHAT_PROVIDER must be one of: ${CHAT_PROVIDERS.join(', ')}`);
+    }
+    if (requested === 'cohere' && !hasCohereKey) {
+      throw new Error('CHAT_PROVIDER=cohere requires COHERE_API_KEY');
+    }
+    return /** @type {'groq' | 'cohere'} */ (requested);
+  }
+  return hasCohereKey ? 'cohere' : 'groq';
+}
+
 export const env = Object.freeze({
   nodeEnv,
   port,
@@ -32,5 +56,6 @@ export const env = Object.freeze({
   refreshTokenSecret: process.env.REFRESH_TOKEN_SECRET,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
   TAVILY_URL: process.env.TAVILY_URL?.trim() || null,
-  COHERE_API_KEY: process.env.COHERE_API_KEY,
+  COHERE_API_KEY: process.env.COHERE_API_KEY?.trim() || null,
+  chatProvider: resolveChatProvider(process.env),
 });

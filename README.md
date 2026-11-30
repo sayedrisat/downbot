@@ -13,9 +13,10 @@ conversations, and streams its replies token by token.
   or if the server is down, the agent still answers using its other tools.
 - **Long-term memory.** `getUserContext` and `setUserContext` tools let the agent
   save and recall lasting facts about the signed-in user (stored in MongoDB).
-- **Two LLM providers.** Cohere Command A writes replies; Groq generates each
-  conversation title with structured output validated by Zod. If title
-  generation fails, a title is built from the first message instead.
+- **Switchable chat provider.** Replies come from Groq (`openai/gpt-oss-120b`)
+  or Cohere Command A, chosen with `CHAT_PROVIDER`. Groq also generates each
+  conversation title with structured output validated by Zod; if that fails,
+  a title is built from the first message instead.
 - **Streaming over Server-Sent Events.** Tokens appear as they are generated.
   If the model fails mid-reply, the server sends an error event the UI shows to
   the user, and keeps the partial reply. Closing the tab stops generation.
@@ -30,7 +31,7 @@ conversations, and streams its replies token by token.
 
 | Area | Tools |
 | --- | --- |
-| AI | LangChain, MCP (`@langchain/mcp-adapters`), Cohere Command A, Groq, Zod |
+| AI | LangChain, MCP (`@langchain/mcp-adapters`), Groq, Cohere Command A, Zod |
 | Backend | Node.js, Express 5, MongoDB, Mongoose, JWT, express-validator |
 | Frontend | React 19, Redux Toolkit, React Router, Tailwind CSS 4, Vite, react-markdown |
 | Testing | Node test runner, Supertest, mongodb-memory-server, Vitest, Testing Library |
@@ -43,7 +44,7 @@ React composer
   -> requireAuth -> validator -> conversation.controller
        1. new conversation? Groq generates a title (structured output)
        2. load history from MongoDB, save the user message
-       3. LangChain agent (Cohere) + tools: memory, Tavily MCP web search
+       3. LangChain agent (Groq or Cohere) + tools: memory, Tavily MCP web search
        4. stream text chunks back as SSE `data:` events
        5. save the assistant reply
   -> frontend SSE parser -> Redux -> live Markdown rendering
@@ -58,7 +59,7 @@ npm install
 cp backend/.env.example backend/.env
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 # Run that command twice and put different values in ACCESS_TOKEN_SECRET and
-# REFRESH_TOKEN_SECRET. Add GROQ_API_KEY and COHERE_API_KEY. TAVILY_URL is optional.
+# REFRESH_TOKEN_SECRET. Add GROQ_API_KEY. COHERE_API_KEY and TAVILY_URL are optional.
 
 # No local MongoDB? Start one with Docker:
 docker run -d --name downbot-mongo -p 27017:27017 mongo:8
@@ -73,8 +74,9 @@ hostname while testing; switching between `localhost` and `127.0.0.1` changes co
 | --- | --- | --- |
 | `MONGODB_URI` | yes | MongoDB connection string |
 | `ACCESS_TOKEN_SECRET` / `REFRESH_TOKEN_SECRET` | yes | Two different secrets, 32+ characters |
-| `GROQ_API_KEY` | yes | Conversation titles |
-| `COHERE_API_KEY` | yes | Chat model |
+| `GROQ_API_KEY` | yes | Conversation titles; chat model when Cohere is not used |
+| `COHERE_API_KEY` | no | Use Cohere Command A as the chat model |
+| `CHAT_PROVIDER` | no | `groq` or `cohere`. Default: `cohere` if its key is set, else `groq` |
 | `TAVILY_URL` | no | Tavily MCP URL (`https://mcp.tavily.com/mcp/?tavilyApiKey=...`) for web search |
 
 ## Checks

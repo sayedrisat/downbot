@@ -11,6 +11,9 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   const match = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '');
   if (!match) throw new AppError(401, 'Authentication required');
   const payload = verifyAccessToken(match[ 1 ]);
-  req.user = payload;
+  // Load the account so deleted users lose access and /me returns the full public profile.
+  const user = await findUserById(payload.id);
+  if (!user) throw new AppError(401, 'Authentication required');
+  req.user = user;
   next();
 });
